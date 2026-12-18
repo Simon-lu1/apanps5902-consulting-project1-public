@@ -1,0 +1,746 @@
+---
+title: "Retail Transactions: Monthly Report"
+author: "Fan Yang"
+output: html_document
+params:
+  report_month: "January 2020"
+  month_start: "2020-01-01"
+  month_end: "2020-02-01"
+  customers_file: "data/customers.csv"
+  products_file: "data/products.csv"
+  transactions_file: "data/transactions -- January 2020.csv"
+  views_file: "data/views -- January 2020.csv"
+---
+
+```{r setup}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r libraries}
+library(data.table)
+library(DT)
+```
+
+```{r functions}
+round.numerics <- function(x, digits){
+  if(is.numeric(x)){
+    x <- round(x = x, digits = digits)
+  }
+  return(x)
+}
+```
+
+```{r load_data}
+customers <- fread(input = params$customers_file)
+products <- fread(input = params$products_file)
+transactions <- fread(input = params$transactions_file)
+views <- fread(input = params$views_file)
+```
+
+```{r clean_data}
+month.start <- as.POSIXct(
+  params$month_start,
+  format = "%Y-%m-%d",
+  tz = "UTC"
+)
+
+month.end <- as.POSIXct(
+  params$month_end,
+  format = "%Y-%m-%d",
+  tz = "UTC"
+)
+
+views[, time := as.POSIXct(
+  time,
+  format = "%Y-%m-%dT%H:%M:%OSZ",
+  tz = "UTC"
+)]
+
+transactions[, time := as.POSIXct(
+  time,
+  format = "%Y-%m-%dT%H:%M:%OSZ",
+  tz = "UTC"
+)]
+
+views <- views[
+  time >= month.start & time < month.end
+]
+
+transactions <- transactions[
+  time >= month.start & time < month.end
+]
+
+transactions[, revenue := price * quantity]
+
+views.with.category <- merge(
+  views,
+  products[, .(product_id, category)],
+  by = "product_id",
+  all.x = TRUE
+)
+
+transactions.with.category <- merge(
+  transactions,
+  products[, .(product_id, category)],
+  by = "product_id",
+  all.x = TRUE
+)
+```
+
+
+
+## Specific Questions {.tabset}
+
+This part of the report will be directed to product managers throughout the client's company.  The idea is to give them the useful information they need to act on the specific questions they posed.  Plan your communication accordingly.
+
+For this report, make sure to use all of the data that was provided to you for the month.
+
+### Q1
+
+#### Question
+
+During the first 7 days of `r params$report_month`, what were the 10 most viewed products? Show the results in a table with the product's identifier, category, and count of the number of views.
+
+#### Answer
+
+```{r part2_q1}
+first.seven.days.end <- month.start + (7 * 24 * 60 * 60)
+
+q1.results <- views.with.category[
+  time >= month.start & time < first.seven.days.end,
+  .(view_count = .N),
+  by = .(product_id, category)
+]
+
+setorder(q1.results, -view_count, product_id)
+q1.results <- head(q1.results, 10)
+
+DT::datatable(
+  q1.results,
+  rownames = FALSE,
+  caption = paste(
+    "10 Most Viewed Products During the First 7 Days of",
+    params$report_month
+  ),
+  options = list(
+    pageLength = 10,
+    dom = "t"
+  )
+)
+
+```
+
+### Q2
+
+#### Question
+
+During the whole month, what were the 10 most viewed products for each category?  Show the results in separate tables by category.  Include only the product's identifier and the count of the number of views.
+
+
+#### Answer {.tabset}
+
+```{r part2_q2_overall_calculations}
+q2.results <- views.with.category[
+  ,
+  .(view_count = .N),
+  by = .(category, product_id)
+]
+
+setorder(q2.results, category, -view_count, product_id)
+
+q2.results[
+  ,
+  category_rank := seq_len(.N),
+  by = category
+]
+
+q2.results <- q2.results[category_rank <= 10]
+
+display.q2.table <- function(category.value) {
+  category.results <- q2.results[
+    category == category.value,
+    .(product_id, view_count)
+  ]
+
+  DT::datatable(
+    category.results,
+    rownames = FALSE,
+    caption = paste(
+      "10 Most Viewed",
+      tools::toTitleCase(category.value),
+      "Products in",
+      params$report_month
+    ),
+    options = list(
+      pageLength = 10,
+      dom = "t"
+    )
+  )
+}
+```
+
+##### Shirt
+
+```{r part2_q2_shirt}
+display.q2.table("shirt")
+```
+
+##### Pants
+
+```{r part2_q2_pants}
+display.q2.table("pants")
+```
+
+##### Coat
+
+```{r part2_q2_coat}
+display.q2.table("coat")
+```
+
+##### Shoes
+
+```{r part2_q2_shoes}
+display.q2.table("shoes")
+```
+
+##### Hat
+
+```{r part2_q2_hat}
+display.q2.table("hat")
+```
+
+
+### Q3
+
+#### Question
+
+What was the total revenue for each category during the month?  Show the results in a single table sorted in decreasing order.
+
+#### Answer
+
+```{r part2_q3}
+q3.results <- transactions.with.category[
+  ,
+  .(
+    total_revenue = sum(revenue, na.rm = TRUE)
+  ),
+  by = category
+]
+
+# Sort from highest to lowest revenue
+setorder(q3.results, -total_revenue)
+
+# Round revenue to two decimal places
+q3.results[
+  ,
+  total_revenue := round(total_revenue, digits = 2)
+]
+
+q3.table <- DT::datatable(
+  q3.results,
+  rownames = FALSE,
+  caption = paste(
+    "Total Revenue by Product Category in",
+    params$report_month
+  ),
+  options = list(
+    pageLength = 5,
+    dom = "t"
+  )
+)
+
+DT::formatCurrency(
+  q3.table,
+  columns = "total_revenue",
+  currency = "$",
+  digits = 2
+)
+```
+
+### Q4
+
+#### Question
+
+Among customers with at least one transaction, show the average, median, and standard deviation of monthly spending per customer.
+
+#### Answer
+
+```{r part2_q4}
+# Calculate monthly spending for each customer with a transaction
+customer.spending <- transactions[
+  ,
+  .(
+    monthly_spending = sum(revenue, na.rm = TRUE)
+  ),
+  by = customer_id
+]
+
+# Calculate summary statistics
+q4.results <- data.table(
+  statistic = c(
+    "Average monthly spending",
+    "Median monthly spending",
+    "Standard deviation"
+  ),
+  value = c(
+    mean(customer.spending$monthly_spending),
+    median(customer.spending$monthly_spending),
+    sd(customer.spending$monthly_spending)
+  )
+)
+
+q4.results[, value := round(value, digits = 2)]
+
+# Create the table
+q4.table <- DT::datatable(
+  q4.results,
+  rownames = FALSE,
+  caption = paste(
+    "Monthly Spending Among Customers With a Transaction in",
+    params$report_month
+  ),
+  options = list(
+    pageLength = 3,
+    dom = "t"
+  )
+)
+
+DT::formatCurrency(
+  q4.table,
+  columns = "value",
+  currency = "$",
+  digits = 2
+)
+```
+
+### Q5
+
+#### Question
+
+What percent of the monthly revenue was attributed to each category of gender?  Show the amount of revenue and the percentage for each group.
+
+#### Answer
+
+```{r part2_q5}
+# Attach customer gender to each transaction
+transactions.with.gender <- merge(
+  transactions[, .(customer_id, revenue)],
+  customers[, .(customer_id, gender)],
+  by = "customer_id",
+  all.x = TRUE
+)
+
+# Calculate revenue by gender
+q5.results <- transactions.with.gender[
+  ,
+  .(
+    revenue = sum(revenue, na.rm = TRUE)
+  ),
+  by = gender
+]
+
+# Calculate percentage of total revenue
+q5.results[
+  ,
+  percentage := revenue / sum(revenue) * 100
+]
+
+# Sort by revenue
+setorder(q5.results, -revenue)
+
+# Round results
+q5.results[, revenue := round(revenue, digits = 2)]
+q5.results[, percentage := round(percentage, digits = 1)]
+
+# Create the table
+q5.table <- DT::datatable(
+  q5.results,
+  rownames = FALSE,
+  caption = paste(
+    "Revenue by Customer Gender in",
+    params$report_month
+  ),
+  options = list(
+    pageLength = nrow(q5.results),
+    dom = "t"
+  )
+)
+
+q5.table <- DT::formatCurrency(
+  q5.table,
+  columns = "revenue",
+  currency = "$",
+  digits = 2
+)
+
+DT::formatRound(
+  q5.table,
+  columns = "percentage",
+  digits = 1
+)
+```
+
+### Q6
+
+#### Question
+
+Using linear regression, what is the increase in monthly average spending associated with an extra ten thousand dollars of income?  Make sure your model also includes age, gender, and region as inputs to adjust for.
+
+#### Answer
+
+```{r part2_q6}
+# Combine monthly spending with customer characteristics
+q6.data <- merge(
+  customer.spending,
+  customers[
+    ,
+    .(
+      customer_id,
+      age,
+      gender,
+      income,
+      region
+    )
+  ],
+  by = "customer_id",
+  all.x = TRUE
+)
+
+# Fit the adjusted linear regression model
+q6.model <- lm(
+  monthly_spending ~
+    I(income / 10000) +
+    age +
+    gender +
+    region,
+  data = q6.data
+)
+
+# Extract the coefficient for an additional $10,000 of income
+q6.income.increase <- unname(
+  coef(q6.model)["I(income/10000)"]
+)
+
+q6.result <- data.table(
+  measure = "Expected spending increase per additional $10,000 of income",
+  value = round(q6.income.increase, digits = 2)
+)
+
+# Display the result
+q6.table <- DT::datatable(
+  q6.result,
+  rownames = FALSE,
+  caption = paste(
+    "Adjusted Association Between Income and Spending in",
+    params$report_month
+  ),
+  options = list(
+    pageLength = 1,
+    dom = "t"
+  )
+)
+
+DT::formatCurrency(
+  q6.table,
+  columns = "value",
+  currency = "$",
+  digits = 2
+)
+
+```
+
+
+### Q7
+
+#### Question
+
+Among customers who viewed at least 1 product, how many had at least one purchase during the month?  Show the total number of customers with a view, the total who made a purchase, and the percentage of customers with a view who made a purchase.
+
+#### Answer
+
+```{r part2_q7}
+# Identify customers with at least one view
+customers.with.views <- unique(
+  views[, .(customer_id)]
+)
+
+# Identify customers with at least one transaction
+customers.with.purchases <- unique(
+  transactions[, .(customer_id)]
+)
+
+# Count customers who both viewed and purchased
+viewers.with.purchase <- customers.with.views[
+  customer_id %in% customers.with.purchases$customer_id,
+  .N
+]
+
+total.viewers <- nrow(customers.with.views)
+
+q7.results <- data.table(
+  customers_with_a_view = total.viewers,
+  viewers_with_a_purchase = viewers.with.purchase,
+  percentage = round(
+    viewers.with.purchase / total.viewers * 100,
+    digits = 1
+  )
+)
+
+q7.table <- DT::datatable(
+  q7.results,
+  rownames = FALSE,
+  caption = paste(
+    "Conversion of Viewing Customers in",
+    params$report_month
+  ),
+  options = list(
+    pageLength = 1,
+    dom = "t"
+  )
+)
+
+DT::formatRound(
+  q7.table,
+  columns = "percentage",
+  digits = 1
+)
+```
+
+### Q8
+
+#### Question
+
+Now let's look at the viewing habits in different age groups, including 18-34, 35-49, 50-64, and 65+.  Within each group, what were the mean, median, and standard deviation for the number of unique products viewed per customer?
+
+#### Answer
+
+```{r part2_q8}
+# Count unique products viewed by each customer
+customer.unique.views <- views[
+  ,
+  .(
+    unique_products_viewed = uniqueN(product_id)
+  ),
+  by = customer_id
+]
+
+# Add customer age
+q8.data <- merge(
+  customer.unique.views,
+  customers[, .(customer_id, age)],
+  by = "customer_id",
+  all.x = TRUE
+)
+
+# Create the required age groups
+q8.data[
+  ,
+  age_group := fcase(
+    age >= 18 & age < 35, "18-34",
+    age >= 35 & age < 50, "35-49",
+    age >= 50 & age < 65, "50-64",
+    age >= 65, "65+",
+    default = NA_character_
+  )
+]
+
+# Fix the order of the groups
+q8.data[
+  ,
+  age_group := factor(
+    age_group,
+    levels = c("18-34", "35-49", "50-64", "65+")
+  )
+]
+
+# Calculate the requested statistics
+q8.results <- q8.data[
+  !is.na(age_group),
+  .(
+    mean_unique_products = mean(unique_products_viewed),
+    median_unique_products = median(unique_products_viewed),
+    sd_unique_products = sd(unique_products_viewed)
+  ),
+  by = age_group
+]
+
+# Round numerical results
+q8.results[
+  ,
+  c(
+    "mean_unique_products",
+    "median_unique_products",
+    "sd_unique_products"
+  ) := lapply(
+    .SD,
+    round.numerics,
+    digits = 2
+  ),
+  .SDcols = c(
+    "mean_unique_products",
+    "median_unique_products",
+    "sd_unique_products"
+  )
+]
+
+DT::datatable(
+  q8.results,
+  rownames = FALSE,
+  caption = paste(
+    "Unique Products Viewed by Age Group in",
+    params$report_month
+  ),
+  options = list(
+    pageLength = 4,
+    dom = "t"
+  )
+)
+```
+
+
+### Q9 
+
+#### Question
+
+Using linear regression, what is the increase in a customer's monthly average spending associated with an extra 10 total product views?  Make sure your model also includes age, gender, income, and region as inputs to adjust for.  Use only customers with at least 1 view during the month.  Use a spending value of 0 for customers without transactions during the month.  Make sure to round your answer to 2 decimal places.
+
+#### Answer
+
+```{r part2_q9}
+# Count total views for each customer
+customer.total.views <- views[
+  ,
+  .(
+    total_views = .N
+  ),
+  by = customer_id
+]
+
+# Keep customers with at least one view and add demographics
+q9.data <- merge(
+  customer.total.views,
+  customers[
+    ,
+    .(
+      customer_id,
+      age,
+      gender,
+      income,
+      region
+    )
+  ],
+  by = "customer_id",
+  all.x = TRUE
+)
+
+# Add monthly spending
+q9.data <- merge(
+  q9.data,
+  customer.spending,
+  by = "customer_id",
+  all.x = TRUE
+)
+
+# Customers without transactions receive spending of zero
+q9.data[
+  is.na(monthly_spending),
+  monthly_spending := 0
+]
+
+# Express the view variable in units of 10 views
+q9.data[
+  ,
+  views_per_10 := total_views / 10
+]
+
+# Fit the adjusted regression model
+q9.model <- lm(
+  monthly_spending ~
+    views_per_10 +
+    age +
+    gender +
+    income +
+    region,
+  data = q9.data
+)
+
+# Extract the coefficient for an additional 10 views
+q9.views.increase <- unname(
+  coef(q9.model)["views_per_10"]
+)
+
+q9.result <- data.table(
+  measure = "Expected spending increase per additional 10 product views",
+  value = round(q9.views.increase, digits = 2)
+)
+
+q9.table <- DT::datatable(
+  q9.result,
+  rownames = FALSE,
+  caption = paste(
+    "Adjusted Association Between Product Views and Spending in",
+    params$report_month
+  ),
+  options = list(
+    pageLength = 1,
+    dom = "t"
+  )
+)
+
+DT::formatCurrency(
+  q9.table,
+  columns = "value",
+  currency = "$",
+  digits = 2
+)
+```
+
+### Q10
+
+#### Question
+
+Which customer(s) purchased the largest number of coats during the month?  In the event of a tie, include all of the users who reached this value, listed in increasing sorted order.  Show their identifiers and total volume of coats purchased during the month.
+
+#### Answer
+
+```{r part2_q10}
+# Calculate total coat quantity purchased by each customer
+customer.coat.purchases <- transactions.with.category[
+  category == "coat",
+  .(
+    total_coats_purchased = sum(quantity, na.rm = TRUE)
+  ),
+  by = customer_id
+]
+
+# Return every customer tied for the largest quantity
+if (nrow(customer.coat.purchases) > 0) {
+  maximum.coat.quantity <- max(
+    customer.coat.purchases$total_coats_purchased
+  )
+
+  q10.results <- customer.coat.purchases[
+    total_coats_purchased == maximum.coat.quantity
+  ]
+
+  setorder(q10.results, customer_id)
+} else {
+  q10.results <- data.table(
+    customer_id = character(),
+    total_coats_purchased = numeric()
+  )
+}
+
+DT::datatable(
+  q10.results,
+  rownames = FALSE,
+  caption = paste(
+    "Customers Purchasing the Largest Number of Coats in",
+    params$report_month
+  ),
+  options = list(
+    pageLength = max(1, nrow(q10.results)),
+    dom = "t"
+  )
+)
+```

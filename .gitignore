@@ -1,0 +1,6 @@
+.DS_Store
+*.csv
+*.pdf
+
+# Local test renders. Final reports under part2/reports/ are tracked.
+/part2/drafts/
