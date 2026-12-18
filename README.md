@@ -18,4 +18,4 @@ Parts 1, 2, 4 and 5 each have a README with details and instructions.
 ## Contributors
 
 - **Parts 1-3:** [Fan Yang](https://github.com/yang200347) and [Qingchuan Lu](https://github.com/Simon-lu1) (joint team work)
-- **Part 5:** [Qingchuan Lu](https://github.com/Simon-lu1)
+- **Parts 4-5:** [Qingchuan Lu](https://github.com/Simon-lu1)
